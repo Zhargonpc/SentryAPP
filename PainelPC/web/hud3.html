@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Painel do PC · Sentry HUD</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--a:#ff2a2a;--glow:rgba(255,30,30,.6);--text:#f1ecec;--dim:#a25a5a;--font:'Orbitron','Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;overflow:hidden;color:var(--text);font-family:var(--font);-webkit-user-select:none;user-select:none}
+#stage{position:absolute;left:0;top:0;width:1586px;height:992px;transform-origin:0 0;background:#000}
+#stage>img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.t{position:absolute;transform:translateY(-50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1;font-weight:700;letter-spacing:.03em}
+.r{color:var(--a);text-shadow:0 0 8px var(--glow)}
+.d{color:var(--dim);font-weight:500}
+svg.ring{position:absolute;width:130px;height:130px;overflow:visible}
+svg.ring path{fill:none;stroke:#2a0a0d;stroke-width:5;transition:stroke .4s}
+svg.ring path.on{stroke:var(--a);filter:drop-shadow(0 0 2px var(--a))}
+.fill{position:absolute;height:17px;width:0;transition:width .6s ease;
+ background:repeating-linear-gradient(90deg,var(--a) 0 12px,#8a1015 12px 16px);
+ clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);filter:drop-shadow(0 0 4px var(--glow))}
+#fs{position:fixed;left:50%;top:2px;transform:translateX(-50%);background:none;border:0;color:#a25a5a;font:11px sans-serif;cursor:pointer;z-index:5}
+@media (prefers-reduced-motion:reduce){.fill,svg.ring path{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage"><img src="HudLayout3_2x.png" alt=""></div>
+<button id="fs">tela cheia</button>
+
+<script>
+const st=document.getElementById('stage');
+let H='';
+/* texto em px da imagem (1586x992). a = l | r | c */
+function txt(id,x,y,size,cls='',a='l',w=300){
+  const left=a==='r'?x-w:a==='c'?x-w/2:x;
+  H+=`<div class="t ${cls}" id="${id}" style="left:${left}px;top:${y}px;width:${w}px;font-size:${size}px;text-align:${a==='r'?'right':a==='c'?'center':'left'}">--</div>`;
+}
+/* sistema */
+txt('os',143,197,23,'','l',600);txt('st',86,226,13,'d','l',400);
+txt('maker',1503,192,20,'','r',320);txt('board',1503,221,20,'','r',520);
+/* painéis */
+const P=[
+ {id:'cpu',ring:[165,471],unit:'%',name:[186,362],rx:741,bar:[281,541],rows:[['t',412],['c',455],['p',504]],lt:[281,572]},
+ {id:'gpu',ring:[937,471],unit:'%',name:[967,361],rx:1505,bar:[1049,541],rows:[['t',411],['h',454],['v',503]],lt:[1058,572]},
+ {id:'ram',ring:[165,801],unit:'GB USED',name:[190,689],rx:742,bar:[280,869],rows:[['t',734],['u',781],['c',827]],lt:[281,901]},
+ {id:'pw',ring:[937,803],unit:'W',name:null,rx:1509,bar:[1048,862],rows:[['c',748],['g',810]],lt:[1048,895]}
+];
+const N=24;
+for(const p of P){
+  if(p.name)txt(p.id+'-name',p.name[0],p.name[1],p.id==='ram'?15:17,'',p.id==='ram'?'l':'l',p.id==='ram'?200:460);
+  for(const [k,y] of p.rows)txt(`${p.id}-${k}`,p.rx,y,21,'','r',230);
+  const [cx,cy]=p.ring;let s='';
+  for(let i=0;i<N;i++){
+    const a0=i/N*2*Math.PI+.07-Math.PI/2,a1=(i+1)/N*2*Math.PI-.07-Math.PI/2,r=49;
+    s+=`<path d="M${65+r*Math.cos(a0)} ${65+r*Math.sin(a0)}A${r} ${r} 0 0 1 ${65+r*Math.cos(a1)} ${65+r*Math.sin(a1)}"/>`;
+  }
+  H+=`<svg class="ring" id="${p.id}-ring" style="left:${cx-65}px;top:${cy-65}px" viewBox="0 0 130 130">${s}</svg>`;
+  txt(p.id+'-rv',cx,cy-9,28,'r','c',96);
+  txt(p.id+'-ru',cx,cy+18,p.unit.length>2?10:13,'r','c',96);
+  H+=`<div class="fill" id="${p.id}-bar" style="left:${p.bar[0]}px;top:${p.bar[1]}px"></div>`;
+  txt(p.id+'-lt',p.lt[0],p.lt[1],12,'r','l',420);
+}
+st.insertAdjacentHTML('beforeend',H);
+
+/* ===== utilidades ===== */
+const $=id=>document.getElementById(id),T=(id,t)=>{$(id).textContent=t};
+const f=(v,d=0,u='')=>v==null||isNaN(v)?'--':v.toFixed(d).replace('.',',')+u;
+function setRing(id,pct){
+  const on=Math.round(Math.max(0,Math.min(100,pct||0))/100*N);
+  document.querySelectorAll(`#${id}-ring path`).forEach((p,i)=>p.classList.toggle('on',i<on));
+}
+const BARW=431;
+
+/* ===== LibreHardwareMonitor ===== */
+const GRP=new Set(['temperature','load','clock','power','data','fan','control','voltage','throughput','factor','level','smalldata']);
+const SKIP=new Set(['computer','transparent','']);
+const base=n=>((n.ImageURL||'').split('/').pop()||'').replace(/\.\w+$/,'').toLowerCase();
+function num(s){let v=parseFloat(String(s).replace(',','.'));if(isNaN(v))return null;if(/MB/.test(s))v/=1024;return v;}
+function parse(root){
+  const S=[],names={};
+  (function walk(n,hw,hn){
+    const ic=base(n),kids=n.Children||[];
+    if(kids.length){if(!hw&&!SKIP.has(ic)&&!GRP.has(ic)){hw=ic;hn=n.Text;names[ic]=names[ic]||n.Text;}}
+    else if(n.Value&&hw){const m=String(n.Value).match(/[^\d\-.,\s].*$/);S.push({hw,hn,name:n.Text,v:num(n.Value),u:(m?m[0]:'').trim()});}
+    kids.forEach(c=>walk(c,hw,hn));
+  })(root,null,null);
+  const g=(re,ure,nre)=>{const s=S.find(x=>re.test(x.hw)&&ure.test(x.u)&&nre.test(x.name));return s?s.v:null;};
+  const gre=/nvidia|ati|amd|gpu|intel/,gk=Object.keys(names).find(k=>gre.test(k)&&k!=='cpu');
+  const MEM=/^(GB|MB)$/,C=/°C/,PCT=/%/,W=/^W$/,MHZ=/MHz/;
+  const used=g(/ram/,MEM,/^memory used$/i)??g(/ram/,MEM,/^(?!virtual).*memory used/i)??0;
+  const av=g(/ram/,MEM,/^memory available$/i)??g(/ram/,MEM,/^(?!virtual).*memory available/i)??0;
+  const cc=S.filter(x=>x.hw==='cpu'&&MHZ.test(x.u)&&/core #/i.test(x.name)).map(x=>x.v);
+  return{board:names.mainboard||null,
+   cpu:{name:names.cpu,load:g(/cpu/,PCT,/cpu total/i)??0,temp:g(/cpu/,C,/package|tctl|tdie|core max/i)??g(/cpu/,C,/./),clock:cc.length?Math.max(...cc):null,power:g(/cpu/,W,/package/i)},
+   gpu:{name:names[gk],load:g(gre,PCT,/gpu core/i)??0,temp:g(gre,C,/gpu core/i)??g(gre,C,/./),hot:g(gre,C,/hot ?spot/i),
+        power:g(gre,W,/package|gpu|total|board/i),
+        vram:g(gre,MEM,/gpu memory used/i)??g(gre,MEM,/memory used/i)??g(gre,MEM,/dedicated.*used/i)},
+   ram:{load:g(/ram/,PCT,/^memory$/i)??0,used,total:used+av,free:av},_S:S};
+}
+let demo={g:14,c:12};
+function fake(){
+  const w=(v,s,a,b)=>Math.max(a,Math.min(b,v+(Math.random()-.5)*s));
+  demo.g=w(demo.g,14,3,98);demo.c=w(demo.c,12,2,92);
+  return{board:'MSI X299 TOMAHAWK (MS-7B05)',
+   cpu:{name:'Intel Core i9-7920X',load:demo.c,temp:38+demo.c/3,clock:3600+demo.c*8,power:60+demo.c*2.2},
+   gpu:{name:'NVIDIA GeForce RTX 5060 Ti',load:demo.g,temp:31+demo.g/4,hot:null,power:12+demo.g*2.4,vram:1.9+demo.g/30},
+   ram:{load:34,used:23,total:68.4,free:45.4}};
+}
+const fakeX={ram_mhz:3000,ram_type:'DDR4',hwinfo:[{label:'GPU Hot Spot Temperature',value:'44.5'}]};
+
+/* hotspot: HWiNFO primeiro, depois LibreHardwareMonitor */
+function hotspot(d,X){
+  const h=(X.hwinfo||[]).find(s=>/hot ?spot/i.test(s.label)&&!/cpu/i.test(s.label));
+  const v=h?parseFloat(String(h.value).replace(',','.')):NaN;
+  return isNaN(v)?d.gpu.hot:v;
+}
+
+let osName=null,X={};
+fetch('/info').then(r=>r.json()).then(j=>osName=j.os).catch(()=>{});
+function render(d,live){
+  const cp=d.cpu.power||0,gp=d.gpu.power||0,tot=cp+gp;
+  T('os',(osName||'WINDOWS').toUpperCase());
+  T('st','PLATFORM STATUS / '+(live?'ONLINE':'DEMO'));
+  const b=(d.board||'--').trim(),i=b.indexOf(' ');
+  T('maker',i>0?b.slice(0,i).toUpperCase():b);T('board',i>0?b.slice(i+1).toUpperCase():'--');
+  T('cpu-name',(d.cpu.name||'').toUpperCase());T('gpu-name',(d.gpu.name||'').toUpperCase());T('ram-name',X.ram_type||'');
+  T('cpu-t',f(d.cpu.temp,0,' °C'));T('cpu-c',f(d.cpu.clock,0,' MHz'));T('cpu-p',f(d.cpu.power,0,' W'));
+  T('gpu-t',f(d.gpu.temp,0,' °C'));T('gpu-h',f(hotspot(d,X),0,' °C'));T('gpu-v',f(d.gpu.vram,1,' GB'));
+  T('ram-t',f(d.ram.total,1,' GB'));T('ram-u',f(d.ram.used,1,' GB'));T('ram-c',f(X.ram_mhz,0,' MHz'));
+  T('pw-c',f(d.cpu.power,0,' W'));T('pw-g',f(d.gpu.power,0,' W'));
+  T('cpu-rv',f(d.cpu.load));T('cpu-ru','%');T('gpu-rv',f(d.gpu.load));T('gpu-ru','%');
+  T('ram-rv',f(d.ram.used,1));T('ram-ru','GB USED');T('pw-rv',f(tot));T('pw-ru','W');
+  const bar=(id,p,t)=>{$(id+'-bar').style.width=Math.max(0,Math.min(100,p||0))/100*BARW+'px';T(id+'-lt',t)};
+  bar('cpu',d.cpu.load,'LOAD '+Math.round(d.cpu.load)+'%');bar('gpu',d.gpu.load,'LOAD '+Math.round(d.gpu.load)+'%');
+  bar('ram',d.ram.load,'LOAD '+Math.round(d.ram.load)+'%');bar('pw',tot/450*100,'TOTAL '+Math.round(tot)+' W / 450 W SCALE');
+  setRing('cpu',d.cpu.load);setRing('gpu',d.gpu.load);setRing('ram',d.ram.load);setRing('pw',tot/450*100);
+}
+async function tick(){
+  let d,live=true;
+  try{
+    const [r,x]=await Promise.all([fetch('/data',{cache:'no-store'}),fetch('/extra',{cache:'no-store'}).catch(()=>null)]);
+    if(!r.ok)throw 0;
+    d=parse(await r.json());X=x&&x.ok?await x.json():{};
+  }catch(e){d=fake();X=fakeX;live=false;}
+  if(location.search.includes('debug')&&d._S){let el=document.getElementById('dbg');if(!el){el=document.createElement('pre');el.id='dbg';el.style.cssText='position:fixed;inset:0;overflow:auto;background:#000e;color:#0f0;font:12px monospace;z-index:99;padding:8px;margin:0';document.body.appendChild(el);}
+    el.textContent='SENSORES LHM ('+d._S.length+')\n'+d._S.map(x=>x.hw+' | '+x.hn+' | '+x.name+' | '+x.v+' '+x.u).join('\n')+
+      '\n\nHWINFO (gadget): '+JSON.stringify(X.hwinfo)+'\n\nEXTRAS: '+JSON.stringify(Object.assign({},X,{hwinfo:undefined}));}
+  render(d,live);
+}
+tick();setInterval(tick,1000);
+
+function fit(){
+  const s=Math.min(innerWidth/1586,innerHeight/992);
+  st.style.transform=`translate(${(innerWidth-1586*s)/2}px,${(innerHeight-992*s)/2}px) scale(${s})`;
+}
+addEventListener('resize',fit);fit();
+document.getElementById('fs').addEventListener('click',async()=>{
+  try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){}
+  try{await navigator.wakeLock.request('screen');}catch(e){}
+});
+</script>
+</body>
+</html>
